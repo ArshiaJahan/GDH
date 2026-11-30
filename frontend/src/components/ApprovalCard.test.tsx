@@ -53,6 +53,53 @@ describe("generic approval card", () => {
   });
 });
 
+describe("Claude Code question card", () => {
+  const card = (multi = false) => ({ id: "apr_q", kind: "claude_code_question", status: "pending", session_id: "s", payload: {
+    subject: "Color", markdown: "Which color?", note: { label: "Other" },
+    question: { multi, options: [{ id: "o0", label: "Red", description: "warm" }, { id: "o1", label: "Blue" }] },
+    buttons: [{ id: "o0", label: "Red", decision: "approve" }, { id: "o1", label: "Blue", decision: "approve" },
+      { id: "submit", label: "Submit", decision: "approve", style: "primary" }, { id: "skip", label: "Don't answer", decision: "deny" }],
+  } });
+  const submit = () => screen.getByText("Submit") as HTMLButtonElement;
+
+  it("enables Submit once an option is picked, and sends the pick", async () => {
+    render(<ApprovalCard a={card()} />);
+    expect(screen.queryByRole("button", { name: "Red" })).toBeNull();  // options are choices, not instant buttons
+    expect(submit().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: /Blue/ }));
+    expect(submit().disabled).toBe(false);
+    await act(async () => { fireEvent.click(submit()); });
+    expect(post).toHaveBeenCalledWith("/approvals/apr_q", { decision: "approve", choice: "submit", choices: ["o1"], note: "" });
+  });
+
+  it("enables Submit when Other has text, and Other replaces a single pick", async () => {
+    render(<ApprovalCard a={card()} />);
+    fireEvent.click(screen.getByRole("radio", { name: /Red/ }));
+    fireEvent.change(screen.getByLabelText("Other answer"), { target: { value: "Green" } });
+    expect((screen.getByRole("radio", { name: /Red/ }) as HTMLInputElement).checked).toBe(false);
+    expect(submit().disabled).toBe(false);
+    await act(async () => { fireEvent.click(submit()); });
+    expect(post).toHaveBeenCalledWith("/approvals/apr_q", { decision: "approve", choice: "submit", choices: [], note: "Green" });
+  });
+
+  it("Other with no text keeps Submit off; multi-select sends every pick plus Other", async () => {
+    render(<ApprovalCard a={card(true)} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Other" }));
+    expect(submit().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Red/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Blue/ }));
+    fireEvent.change(screen.getByLabelText("Other answer"), { target: { value: "Green" } });
+    await act(async () => { fireEvent.click(submit()); });
+    expect(post).toHaveBeenCalledWith("/approvals/apr_q", { decision: "approve", choice: "submit", choices: ["o0", "o1"], note: "Green" });
+  });
+
+  it("Don't answer is always available", async () => {
+    render(<ApprovalCard a={card()} />);
+    await act(async () => { fireEvent.click(screen.getByText("Don't answer")); });
+    expect(post).toHaveBeenCalledWith("/approvals/apr_q", { decision: "deny", choice: "skip", choices: [], note: "" });
+  });
+});
+
 describe("chat meta rows", () => {
   const msg = (meta: Record<string, unknown>) => ({ id: "m", role: "user" as const, content: [{ type: "text", text: "body" }], meta });
   it("dispatches by meta key", () => {

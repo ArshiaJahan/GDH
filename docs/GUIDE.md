@@ -203,7 +203,7 @@ keep an explicit **Save**.
 - `[data_policy]` which providers may receive files you mark sensitive.
 - `[models."…"]` the model catalog: prices per million tokens, context windows, accepted effort
   levels, how each model expresses "no thinking", and a `display_name` (Opus 5.5, Sonnet 5.5,
-  Haiku 5.5, Fable 5.1, GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Luna). The app shows
+  Haiku 5.5, Fable 5.2, Fable 5.1, GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Luna). The app shows
   models by that name plus the tier routing to them, e.g. "GPT-6.1 Sol · codex.standard", in
   Settings, the side panel, subagent cards, My usage, Schedule, `/model`, approvals, background
   tasks and Artifacts. Entries without `display_name` (older config files, custom models) get a

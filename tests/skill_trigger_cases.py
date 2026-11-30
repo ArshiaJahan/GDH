@@ -49,6 +49,9 @@ CASES: list[tuple[str, set[str]]] = [
     ("balance the difficulty and the economy", {"game-designer"}),
     ("new session: get up to speed on this project, where are we?", {"unity-onboarding"}),
     ("orient yourself in this Unity project and tell me what is left to do", {"unity-onboarding"}),
+    # Real prompts from a Unity session (2026-11) where no skill was loaded.
+    ("onboard onto this project please, handoff doc attached", {"unity-onboarding"}),
+    ("screenshot of scene plz", {"headless-ops"}),
 ]
 
 STOP = {"the", "and", "for", "with", "this", "that", "into", "from", "after", "before", "some", "there", "now", "use",

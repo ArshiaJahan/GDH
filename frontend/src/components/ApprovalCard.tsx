@@ -29,12 +29,18 @@ const fmtEstimate = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : fmtUsd(n));
 export function ApprovalCard({ a }: { a: Approval }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [otherOn, setOtherOn] = useState(false);
   const p = a.payload ?? {};
   const generic = !DEDICATED.has(a.kind);
+  const question: QuestionSpec | null = generic && p.question && Array.isArray(p.question.options) ? p.question : null;
   const decide = async (decision: "approve" | "downgrade" | "deny", choice?: string) => {
     setBusy(true);
     try {
-      await post(`/approvals/${a.id}`, generic ? { decision, choice, note: p.note ? note : undefined } : { decision });
+      const body = !generic ? { decision }
+        : question ? { decision, choice, choices: decision === "deny" ? [] : picked, note: otherOn ? note : "" }
+        : { decision, choice, note: p.note ? note : undefined };
+      await post(`/approvals/${a.id}`, body);
     } finally {
       setBusy(false);
     }
@@ -156,14 +162,31 @@ export function ApprovalCard({ a }: { a: Approval }) {
           <>
             {KIND_TITLE[a.kind] && p.subject && <div className="font-medium">{p.subject}</div>}
             {p.markdown && <div className="prose-ws max-h-96 overflow-auto"><SafeMarkdown text={String(p.markdown)} /></div>}
-            {p.note && !done && (
+            {question && !done && (
+              <QuestionForm q={question} picked={picked} otherOn={otherOn} note={note} busy={busy}
+                onPick={(id) => {
+                  if (question.multi) setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+                  else { setPicked([id]); setOtherOn(false); }
+                }}
+                onOther={(on) => { setOtherOn(on); if (on && !question.multi) setPicked([]); }}
+                onNote={setNote}
+                onSubmit={() => decide("approve", "submit")} />
+            )}
+            {question && p.answer && (
+              <div className="text-muted">Answered: {[
+                ...(p.answer.choices ?? (p.answer.choice && p.answer.choice !== "submit" ? [p.answer.choice] : []))
+                  .map((id: string) => question.options.find((o) => o.id === id)?.label ?? id),
+                ...(p.answer.note ? [p.answer.note] : []),
+              ].join(", ") || "—"}</div>
+            )}
+            {p.note && !question && !done && (
               <label className="block">
                 <span className="text-muted">{p.note.label ?? "Note"}</span>
                 <textarea className="input w-full mt-1 min-h-16" value={note} placeholder={p.note.placeholder ?? ""}
                   onChange={(e) => setNote(e.target.value)} />
               </label>
             )}
-            {p.answer?.choice && <div className="text-muted">Answered: {(buttons ?? []).find((b) => b.id === p.answer.choice)?.label ?? p.answer.choice}</div>}
+            {!question && p.answer?.choice && <div className="text-muted">Answered: {(buttons ?? []).find((b) => b.id === p.answer.choice)?.label ?? p.answer.choice}</div>}
           </>
         )}
         {a.kind === "mcp_tool" && (
@@ -176,8 +199,9 @@ export function ApprovalCard({ a }: { a: Approval }) {
       </div>
       {!done && buttons && (
         <div className="flex flex-wrap gap-2 px-3 py-2 border-t border-line">
-          {buttons.map((b) => (
-            <button key={b.id} className={`btn ${b.style === "primary" ? "btn-primary" : b.style === "ghost" ? "btn-ghost" : ""}`} disabled={busy}
+          {buttons.filter((b) => !question || !question.options.some((o) => o.id === b.id)).map((b) => (
+            <button key={b.id} className={`btn ${b.style === "primary" ? "btn-primary" : b.style === "ghost" ? "btn-ghost" : ""}`}
+              disabled={busy || (question != null && b.decision !== "deny" && !canSubmit(picked, otherOn, note))}
               onClick={() => decide(b.decision === "deny" ? "deny" : "approve", b.id)}>{b.label}</button>
           ))}
         </div>
@@ -190,5 +214,42 @@ export function ApprovalCard({ a }: { a: Approval }) {
         </div>
       )}
     </div>
+  );
+}
+
+type QuestionSpec = { multi?: boolean; options: { id: string; label: string; description?: string }[] };
+
+/** Submit is on once an option is picked, or "Other" is chosen and has text (as in Claude's question cards). */
+const canSubmit = (picked: string[], otherOn: boolean, note: string) => picked.length > 0 || (otherOn && note.trim() !== "");
+
+/** A Claude Code question: pick one option (several when multi) and/or write your own under "Other". */
+function QuestionForm({ q, picked, otherOn, note, busy, onPick, onOther, onNote, onSubmit }: {
+  q: QuestionSpec; picked: string[]; otherOn: boolean; note: string; busy: boolean;
+  onPick: (id: string) => void; onOther: (on: boolean) => void; onNote: (v: string) => void; onSubmit: () => void;
+}) {
+  const type = q.multi ? "checkbox" : "radio";
+  const row = "flex items-start gap-2 rounded px-2 py-1.5 cursor-pointer hover:bg-sunken";
+  return (
+    <fieldset className="space-y-0.5 pt-1" disabled={busy}>
+      <legend className="sr-only">{q.multi ? "Pick one or more" : "Pick one"}</legend>
+      {q.multi && <div className="text-faint text-[12px]">Pick one or more.</div>}
+      {q.options.map((o) => (
+        <label key={o.id} className={row}>
+          <input type={type} className="mt-0.5" checked={picked.includes(o.id)} onChange={() => onPick(o.id)} />
+          <span><span className="font-medium">{o.label}</span>{o.description && <span className="text-muted"> · {o.description}</span>}</span>
+        </label>
+      ))}
+      <label className={row}>
+        <input type={type} className="mt-0.5" checked={otherOn} aria-label="Other"
+          onChange={() => onOther(q.multi ? !otherOn : true)} />
+        <span className="flex-1">
+          <span className="font-medium">Other</span>
+          <input className="input w-full mt-1" value={note} placeholder="Type your own answer" aria-label="Other answer"
+            onFocus={() => { if (!otherOn) onOther(true); }}
+            onChange={(e) => { onNote(e.target.value); if (!otherOn) onOther(true); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && canSubmit(picked, true, note)) { e.preventDefault(); onSubmit(); } }} />
+        </span>
+      </label>
+    </fieldset>
   );
 }

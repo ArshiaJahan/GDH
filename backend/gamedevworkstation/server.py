@@ -459,7 +459,8 @@ def create_app(token: str, state: AppState | None = None) -> FastAPI:
     @api.post("/approvals/{aid}")
     async def resolve_approval(aid: str, body: dict = Body(...)) -> dict:
         try:
-            res = S.approvals.resolve(aid, body["decision"], choice=body.get("choice"), note=body.get("note"))
+            res = S.approvals.resolve(aid, body["decision"], choice=body.get("choice"), note=body.get("note"),
+                                      choices=body.get("choices"))
         except KeyError:
             raise HTTPException(404) from None
         except ValueError as e:  # a choice that isn't one of the card's buttons

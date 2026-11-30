@@ -23,7 +23,7 @@ elevenlabs = ["default"]
 [tiers]
 "claude.fast" = "claude-haiku-5-5"       # Haiku 5.5
 "claude.standard" = "claude-sonnet-5-5"  # Sonnet 5.5
-"claude.deep" = "claude-opus-5-5"        # Opus 5.5; or "claude-fable-5-1" (Fable 5.1) for the hardest work ($10/$50)
+"claude.deep" = "claude-opus-5-5"        # Opus 5.5; or "claude-fable-5-2" (Fable 5.2) for the hardest work ($8/$40)
 # OpenAI retired its *-codex API models (gpt-5.3-codex is the last, off 2027-04-01);
 # OpenAI rule: Sol 6.1 for regular coding, Sol 6.2 for complex coding/design, Terra for computer/visual work.
 "codex.fast" = "gpt-6.1-sol"             # Regular coding: quick mechanical work, same model as standard
@@ -270,6 +270,19 @@ mcp_server = "unity"                # the MCP for Unity server the cli backend k
 # "none" then runs at low effort). `efforts` lists levels the model accepts.
 # `display_name` is how the app shows the model (with its tier, e.g. "GPT-6.1 Sol ·
 # codex.standard"); left out, it is derived from the ID.
+
+[models."claude-fable-5-2"]
+display_name = "Fable 5.2"
+provider = "anthropic"
+context_window = 1000000
+max_output = 128000
+input = 8.0
+output = 40.0
+cache_write = 10.0
+cache_read = 0.20
+efforts = ["low", "medium", "high", "xhigh", "max"]
+no_thinking = ""
+vision = true
 
 [models."claude-fable-5-1"]
 display_name = "Fable 5.1"

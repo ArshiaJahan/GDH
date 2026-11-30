@@ -549,6 +549,46 @@ def test_ask_user_question_card_and_answer(live, tmp_path):
     assert live.events("answers")[-1]["answers"] == {"Which color?": "Blue"}
 
 
+def test_ask_user_question_picks_other_and_multi_select(tmp_path):
+    """The question card answers like Claude's: options are picked then submitted, Other text replaces a
+    single pick or joins several, and only the card's own option ids are accepted."""
+    import asyncio
+
+    S = AppState(db_path=tmp_path / "q.db")
+    cc = ccm.ClaudeCode(S)
+    sid = S.store.create(folder=str(_project(tmp_path)), mode="ask")["id"]
+    q = {"question": "Which?", "header": "Pick", "options": [{"label": "Red", "description": "warm"}, {"label": "Blue"}]}
+
+    async def ask(question, **answer):
+        task = asyncio.create_task(cc._ask_question(sid, {"questions": [question]}))
+        for _ in range(200):
+            if pending := S.approvals.pending(sid):
+                break
+            await asyncio.sleep(0.01)
+        card = pending[0]
+        assert card["payload"]["question"]["options"][0] == {"id": "o0", "label": "Red", "description": "warm"}
+        S.approvals.resolve(card["id"], "approve", choice="submit", **answer)
+        return (await task)["updatedInput"]["answers"]["Which?"]
+
+    async def go():
+        assert await ask(q, choices=["o1"]) == "Blue"
+        assert await ask(q, choices=["o0"], note="Green") == "Green"
+        assert await ask(q, note="  Green  ") == "Green"
+        multi = {**q, "multiSelect": True}
+        assert await ask(multi, choices=["o0", "o1"]) == "Red, Blue"
+        assert await ask(multi, choices=["o1"], note="Green") == "Blue, Green"
+
+        task = asyncio.create_task(cc._ask_question(sid, {"questions": [q]}))
+        while not (pending := S.approvals.pending(sid)):
+            await asyncio.sleep(0.01)
+        with pytest.raises(ValueError):
+            S.approvals.resolve(pending[0]["id"], "approve", choice="submit", choices=["o9"])
+        S.approvals.resolve(pending[0]["id"], "deny", choice="skip")
+        assert (await task)["behavior"] == "deny"
+
+    asyncio.run(go())
+
+
 def test_approve_tool_accepts_other_input_shapes(tmp_path):
     import asyncio
 
@@ -1043,6 +1083,20 @@ async def test_system_prompt_has_utf8_byte_cap_and_truncation_note(rig):
     argv = next(e["argv"] for e in rig.entries() if "argv" in e)
     assert len(_opt(argv, "--append-system-prompt").encode("utf-8")) <= 64 * 1024
     assert not any("append-system-prompt-file" in a for a in argv)
+
+
+def test_system_prompt_names_mcp_skill_tools_not_builtin_mapping(rig):
+    """Claude Code sessions get the real skill tool names (deferred MCP tools behind ToolSearch), and not
+    the built-in harness's Bash → run_command mapping."""
+    from gamedevworkstation.skills import TOOL_MAPPING_NOTE
+    s = rig.app.store.get(rig.sid)
+    s["settings"] = {**s["settings"], "skill_mode": "progressive"}
+    prompt = rig.cc._system_prompt(s, rig.folder)
+    assert "<skill-index>" in prompt and ccm.CC_SKILL_NOTE in prompt
+    assert "select:mcp__gdw__read_skill,mcp__gdw__unload_skill" in prompt
+    assert TOOL_MAPPING_NOTE not in prompt
+    s["settings"] = {k: v for k, v in s["settings"].items() if k != "skill_mode"}
+    assert ccm.CC_SKILL_NOTE not in rig.cc._system_prompt(s, rig.folder)
 
 
 @pytest.mark.parametrize("location", ["stderr", "result"])

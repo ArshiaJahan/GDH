@@ -12,8 +12,11 @@ generic card, from these payload fields:
 - buttons (optional): [{id, label, decision: "approve" | "deny", style?: "primary" | "ghost"}];
   without them the card shows Approve / Decline;
 - note (optional): {label, placeholder} adds a text box whose text comes back as the answer's note.
-The waiter gets {"status", "choice": button id, "note": text}; choice/note are also stored in the
-payload as "answer".
+- question (optional): {options: [{id, label, description}], multi} shows a question form instead
+  of one button per option: pick one (or several when multi) and/or type "Other", then Submit. The
+  picked option ids come back as "choices" (each must be one of payload.buttons).
+The waiter gets {"status", "choice": button id, "choices": [ids], "note": text}; they are also
+stored in the payload as "answer".
 """
 from __future__ import annotations
 
@@ -118,7 +121,8 @@ class Approvals:
             fut.set_result({"status": "denied"})
         self.bus.publish("approval.resolved", {"id": aid, "status": "expired"}, row["session_id"])
 
-    def resolve(self, aid: str, decision: str, *, choice: str | None = None, note: str | None = None) -> dict:
+    def resolve(self, aid: str, decision: str, *, choice: str | None = None, note: str | None = None,
+                choices: list | None = None) -> dict:
         """decision: approve | downgrade (effort: run at high instead) | deny. choice / note: the
         generic card's button id (must be one of payload.buttons when the card has buttons) and
         its text box; both are passed to the waiter and kept in the payload as "answer"."""
@@ -130,13 +134,19 @@ class Approvals:
         payload = json.loads(row["payload"])
         status = {"approve": "approved", "downgrade": "downgraded", "deny": "denied"}[decision]
         result: dict[str, Any] = {"status": status}
-        if choice is not None or note is not None:
+        if choice is not None or note is not None or choices is not None:
             ids = [str(b.get("id")) for b in payload.get("buttons") or [] if isinstance(b, dict)]
-            if choice is not None and ids and str(choice) not in ids:
-                raise ValueError(f"Unknown choice {choice!r}")
+            if choices is not None and not isinstance(choices, list):
+                raise ValueError("choices must be a list")
+            picked = list(dict.fromkeys(str(c) for c in choices or []))
+            for c in ([] if choice is None else [str(choice)]) + picked:
+                if ids and c not in ids:
+                    raise ValueError(f"Unknown choice {c!r}")
             result["choice"] = None if choice is None else str(choice)
+            if choices is not None:  # question cards only; other cards keep {choice, note}
+                result["choices"] = picked
             result["note"] = str(note or "")[:4000]
-            payload["answer"] = {"choice": result["choice"], "note": result["note"]}
+            payload["answer"] = {k: result[k] for k in ("choice", "choices", "note") if k in result}
             self.db.update("approvals", "id", aid, {"payload": json.dumps(payload, default=str)})
         if row["kind"] == "effort" and status == "approved":
             result["token"] = APPROVALS.issue(aid, payload.get("effort", "max"))
