@@ -52,6 +52,18 @@ CASES: list[tuple[str, set[str]]] = [
     # Real prompts from a Unity session (2026-11) where no skill was loaded.
     ("onboard onto this project please, handoff doc attached", {"unity-onboarding"}),
     ("screenshot of scene plz", {"headless-ops"}),
+    # Skill pack 2026-11: movement, puzzles, bug repro, saves, physics, scenario tests.
+    ("my jump feels floaty, tune the jump height and coyote time", {"movement-feel"}),
+    ("tighten the platformer controller acceleration and jump buffer", {"movement-feel"}),
+    ("is this sokoban level solvable and what is the minimum number of moves", {"puzzle-solver"}),
+    ("generate 30 puzzle levels with a unique solution", {"puzzle-solver"}),
+    ("players say the door sometimes doesn't open, write a failing test first", {"bug-repro"}),
+    ("here is a crash log with an exception, reproduce it", {"bug-repro"}),
+    ("players lost their save after the update, will old saves break", {"save-safety"}),
+    ("add save versioning and migrations so corrupted saves recover", {"save-safety"}),
+    ("bullets go through walls at high speed", {"physics-doctor"}),
+    ("the player jitters against walls and physics differs at 30 vs 144 fps", {"physics-doctor"}),
+    ("write a deterministic scenario test with scripted input at several frame rates", {"scenario-kit"}),
 ]
 
 STOP = {"the", "and", "for", "with", "this", "that", "into", "from", "after", "before", "some", "there", "now", "use",

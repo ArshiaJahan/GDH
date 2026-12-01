@@ -1,0 +1,16 @@
+{
+    "name": "Harness.Save",
+    "rootNamespace": "Harness.Save",
+    "references": [
+        "Harness.Scenario"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -171,6 +171,12 @@ build-ship = ["unity"]
 vcs-hygiene = ["unity"]
 unity-mcp-orchestrator = ["unity"]
 trailer-maker = ["unity"]
+scenario-kit = ["unity"]
+movement-feel = ["unity"]
+puzzle-solver = ["unity"]
+bug-repro = ["unity"]
+save-safety = ["unity"]
+physics-doctor = ["unity"]
 
 [hooks]
 # Checks the app runs at fixed points of a turn (before/after tools, before the agent finishes,
@@ -294,7 +300,7 @@ max_calls = 2                       # model calls per message (1 or 2)
 max_input_tokens = 4096
 max_output_tokens = 2048
 timeout_s = 30
-budget_usd = 0.03                   # per message, at most 1
+budget_usd = 0.06                   # per message, at most 1
 breaker_failures = 2                # consecutive failed runs (outage, bad model) before the improver pauses
 breaker_pause_s = 600               # how long it stays paused, in seconds
 

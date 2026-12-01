@@ -1,0 +1,124 @@
+{
+ "format": "puzzle-results/1",
+ "game": "sokoban",
+ "rules": "sokoban",
+ "levels": [
+  {
+   "id": "tiny",
+   "rows": [
+    "#####",
+    "#@$.#",
+    "#####"
+   ],
+   "solvable": "yes",
+   "min_moves": 1,
+   "algo": "bfs",
+   "solutions": 1,
+   "solutions_exact": true,
+   "states_explored": 2,
+   "states_total": 2,
+   "space_size": 2,
+   "dead_state_ratio": 0.0,
+   "branching_factor": 1.0,
+   "pruned": 0,
+   "difficulty": 1.58,
+   "solution": [
+    "R"
+   ],
+   "seconds": 0.0,
+   "path_verified": true
+  },
+  {
+   "id": "two-boxes",
+   "rows": [
+    "######",
+    "#@ $.#",
+    "# $ .#",
+    "######"
+   ],
+   "solvable": "yes",
+   "min_moves": 6,
+   "algo": "bfs",
+   "solutions": 1,
+   "solutions_exact": true,
+   "states_explored": 23,
+   "states_total": 25,
+   "space_size": 25,
+   "dead_state_ratio": 0.0,
+   "branching_factor": 2.174,
+   "pruned": 1,
+   "difficulty": 11.23,
+   "solution": [
+    "D",
+    "R",
+    "R",
+    "L",
+    "U",
+    "R"
+   ],
+   "seconds": 0.0,
+   "path_verified": true
+  },
+  {
+   "id": "room",
+   "rows": [
+    "#######",
+    "#  .  #",
+    "# $   #",
+    "#  @  #",
+    "# $ . #",
+    "#######"
+   ],
+   "solvable": "yes",
+   "min_moves": 11,
+   "algo": "bfs",
+   "solutions": 7,
+   "solutions_exact": true,
+   "states_explored": 327,
+   "states_total": 526,
+   "space_size": 526,
+   "dead_state_ratio": 0.1027,
+   "branching_factor": 2.992,
+   "pruned": 37,
+   "difficulty": 27.72,
+   "solution": [
+    "L",
+    "U",
+    "L",
+    "U",
+    "R",
+    "D",
+    "D",
+    "L",
+    "D",
+    "R",
+    "R"
+   ],
+   "seconds": 0.002,
+   "path_verified": true
+  },
+  {
+   "id": "corner-trap",
+   "rows": [
+    "#####",
+    "#$@ #",
+    "#  .#",
+    "#####"
+   ],
+   "solvable": "no",
+   "min_moves": null,
+   "algo": "bfs",
+   "solutions": null,
+   "solutions_exact": null,
+   "states_explored": 1,
+   "states_total": 1,
+   "space_size": 1,
+   "dead_state_ratio": 1.0,
+   "branching_factor": 0.0,
+   "pruned": 1,
+   "difficulty": null,
+   "solution": null,
+   "seconds": 0.0
+  }
+ ]
+}

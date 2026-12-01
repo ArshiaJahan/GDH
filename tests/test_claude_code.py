@@ -2062,3 +2062,75 @@ def test_helper_argv_exact_shape():
     assert "--effort=low" not in ccm.helper_argv("claude", session_id=sid, model="m", effort=None)
     with pytest.raises(ValueError):
         ccm.helper_argv("claude", session_id="nope", model="m", effort=None)
+
+
+# ------------------------------------------------ prompt improver: routed skills (_route_skills)
+
+def _progressive(rig, **settings):
+    rig.app.store.update(rig.sid, settings={"skill_mode": "progressive", **settings})
+    return rig.app.store.get(rig.sid)
+
+
+def _outcome(*skills):
+    return SimpleNamespace(skills=list(skills), context_text="")
+
+
+def _notices(rig):
+    return [m.text() for m in rig.app.store.messages(rig.sid) if m.meta.get("notice") == "skills"]
+
+
+async def test_route_skills_loads_up_to_two_and_records_the_lru(rig):
+    s = _progressive(rig)
+    text = rig.cc._route_skills(s, _outcome("game-designer", "postmortem", "grilling"))
+    assert text.count("<skill name=") == 2 and '<skill name="game-designer"' in text and '<skill name="postmortem"' in text
+    assert "grilling" not in text
+    assert rig.app.store.get(rig.sid)["settings"]["loaded_skills"] == ["game-designer", "postmortem"]
+    note = _notices(rig)
+    assert len(note) == 1 and note[0].startswith("Loaded for this request") and "game-designer, postmortem" in note[0]
+
+
+async def test_route_skills_lru_evicts_the_oldest_when_full(rig):
+    s = _progressive(rig, loaded_skills=["unity-router", "campaign", "replay"])
+    rig.cc._route_skills(s, _outcome("game-designer"))
+    assert rig.app.store.get(rig.sid)["settings"]["loaded_skills"] == ["campaign", "replay", "game-designer"]
+
+
+async def test_route_skills_skips_unknown_pinned_loaded_and_not_model_invocable(rig):
+    s = _progressive(rig, loaded_skills=["postmortem"])
+    text = rig.cc._route_skills(s, _outcome("no-such-skill", "claude-handoff", "delegation", "postmortem", "grilling"))
+    assert text.count("<skill name=") == 1 and '<skill name="grilling"' in text
+    assert rig.app.store.get(rig.sid)["settings"]["loaded_skills"] == ["postmortem", "grilling"]
+
+
+@pytest.mark.parametrize("names", [[], ["no-such-skill"], ["claude-handoff"], ["delegation"], ["postmortem", "grilling"]])
+async def test_route_skills_returns_empty_when_nothing_is_new(rig, names):
+    s = _progressive(rig, loaded_skills=["postmortem", "grilling"])
+    assert rig.cc._route_skills(s, _outcome(*names)) == ""
+    assert rig.app.store.get(rig.sid)["settings"]["loaded_skills"] == ["postmortem", "grilling"]
+    assert _notices(rig) == []
+
+
+async def test_route_skills_is_empty_outside_progressive_mode(rig):
+    s = {**rig.app.store.get(rig.sid), "settings": {**rig.app.store.get(rig.sid)["settings"], "skill_mode": "full"}}
+    rig.app.store.update(rig.sid, settings={"skill_mode": "full"})
+    assert rig.cc._route_skills(s, _outcome("game-designer")) == ""
+    assert not rig.app.store.get(rig.sid)["settings"].get("loaded_skills") and _notices(rig) == []
+    assert rig.cc._route_skills(_progressive(rig), SimpleNamespace(context_text="")) == ""  # outcome without skills
+
+
+async def test_routed_skill_text_reaches_the_outbound_prompt_before_the_card(rig):
+    _progressive(rig)
+    imp = _install(rig, context="Task card: build the door.")
+    real = imp.improve_cc
+
+    async def with_skills(session, message, helper):
+        out = await real(session, message, helper)
+        return out.model_copy(update={"skills": ["game-designer"]})
+
+    imp.improve_cc = with_skills
+    await rig.send("make a door")
+    sent = _user_texts(rig.entries())[0]
+    assert sent.startswith("make a door\n\n<skill name=\"game-designer\"") and sent.endswith("Task card: build the door.")
+    assert sent.index("</skill>") < sent.index("Task card:")
+    assert [m.text() for m in rig.app.store.messages(rig.sid) if m.role == "user"] == ["make a door"]
+    assert rig.app.store.get(rig.sid)["settings"]["loaded_skills"] == ["game-designer"]

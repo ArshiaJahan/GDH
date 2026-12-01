@@ -258,13 +258,14 @@ async def test_ask_without_a_card_falls_back_to_the_request_when_synthesis_fails
     assert out.status == "asked" and m.text()[:40] in out.context_text
 
 
-async def test_declined_critical_question_pauses_and_is_not_stored(app, folder):
+async def test_skipped_critical_question_proceeds_with_a_flagged_assumption(app, folder):
     s = sess(app, folder)
     m = user_msg(app, s["id"])
-    app.fake.script = [text_response(json.dumps({"decision": "ASK", "questions": [question("q1", "target")], "task_card": card()}))]
+    app.fake.script = [text_response(json.dumps({"decision": "ASK", "questions": [question("q1", "target")], "task_card": card()})),
+                       text_response("not json")]
     out, _ = await asyncio.gather(app.pi.improve(s, m), answer_cards(app, s["id"], ["skip"]))
-    assert out.status == "paused" and out.context_text == "" and out.task_code is None
-    assert app.db.kv_get(f"pi:{s['id']}:{m.id}") is None  # asked again next time, never inferred
+    assert out.status == "asked" and out.reason == "skipped"  # a skip never stops the turn
+    assert "Critical assumption (target)" in out.context_text
 
 
 async def test_a_card_closed_by_stop_pauses(app, folder):
@@ -484,7 +485,11 @@ async def test_loop_pause_stops_before_the_model_call(app, folder):
     app.store.add_message(s["id"], Message(role="user", content=[TextBlock(text="edit it")], meta={"origin": "user"}))
     app.fake.script = [text_response(json.dumps({"decision": "ASK", "questions": [question("q1", "target")], "task_card": card()}))]
     task = app.runner.start(s["id"])
-    await answer_cards(app, s["id"], ["skip"])
+    for _ in range(500):  # a card closed without an answer (Stop) pauses; a skip would proceed
+        if app.approvals.pending(s["id"]):
+            break
+        await asyncio.sleep(0.01)
+    app.approvals.expire_session(s["id"])
     await task
     assert len(app.fake.calls) == 1  # the evaluation only
 
@@ -785,3 +790,104 @@ async def test_helper_input_fits_max_input_tokens_with_the_system_text(app, fold
 
     await app.pi.improve_cc(s, user_msg(app, s["id"], "make it better " * 2000), helper)
     assert prompts and len(prompts[0]) <= 1500 * 4
+
+
+# ------------------------------------------------------------------ JSON repair, skill menu, routed skills
+
+BROKEN = '{"decision": "PROCEED", "task_card": {"goal": "x" '  # truncated JSON that still contains "{"
+
+
+def _failure_detail(app, sid):
+    item = next(i for i in app.items.list(session_id=sid, source="prompt_improver") if i["meta"].get("pi") == "failure")
+    body = next(v for k, v in item.items() if isinstance(v, str) and v.startswith('{"code"'))
+    return json.loads(body)["detail"]
+
+
+async def test_broken_json_gets_one_repair_call_and_proceeds(app, folder):
+    s = sess(app, folder)
+    m = user_msg(app, s["id"])
+    app.fake.script = [text_response(BROKEN), proceed()]
+    out = await app.pi.improve(s, m)
+    assert out.status == "proceeded" and out.calls == 2 and len(app.fake.calls) == 2
+    first, second = app.fake.calls
+    assert second.system == first.system
+    prompt = second.messages[-1].text()
+    assert prompt.startswith(first.messages[-1].text())
+    assert "Your previous reply was not valid JSON" in prompt and BROKEN in prompt
+
+
+async def test_failed_repair_is_malformed_and_keeps_the_raw_reply(app, folder):
+    s = sess(app, folder)
+    m = user_msg(app, s["id"])
+    app.fake.script = [text_response(BROKEN), text_response('{"still": broken')]
+    out = await app.pi.improve(s, m)
+    assert out.status == "unavailable" and out.reason == "malformed" and out.context_text == ""
+    assert len(app.fake.calls) == 2
+    assert BROKEN in _failure_detail(app, s["id"])
+
+
+async def test_reply_without_a_brace_gets_no_repair_call(app, folder):
+    s = sess(app, folder)
+    m = user_msg(app, s["id"])
+    app.fake.script = [text_response("sorry, no json here")]
+    out = await app.pi.improve(s, m)
+    assert out.status == "unavailable" and out.reason == "malformed" and len(app.fake.calls) == 1
+    assert "sorry, no json here" in _failure_detail(app, s["id"])
+
+
+async def test_repair_works_through_the_helper_path(app, folder):
+    s = sess(app, folder, harness="claude_code")
+    m = user_msg(app, s["id"])
+    prompts, replies = [], [BROKEN, proceed().message().text()]
+
+    async def helper(prompt):
+        prompts.append(prompt)
+        return replies[len(prompts) - 1]
+
+    out = await app.pi.improve_cc(s, m, helper)
+    assert out.status == "proceeded" and out.calls == 2 and "Your previous reply was not valid JSON" in prompts[1]
+
+
+async def test_eval_prompt_lists_real_skills_for_routing(app, folder):
+    from gamedevworkstation.skills import list_skills
+
+    s = sess(app, folder)
+    m = user_msg(app, s["id"])
+    app.fake.script = [proceed()]
+    await app.pi.improve(s, m)
+    text = app.fake.calls[0].messages[-1].text()
+    assert "Skills available for routing.skills" in text
+    names = {k["name"] for k in list_skills()}
+    menu = text.split("Skills available for routing.skills", 1)[1]
+    assert any(f"- {n}" in menu for n in names if n in ("game-designer", "postmortem", "grilling"))
+
+
+def test_skill_menu_is_left_out_when_there_is_no_room(app, folder):
+    s = sess(app, folder)
+    m = user_msg(app, s["id"], "request " * 50)
+    big = app.pi._eval_prompt(s, m, "request " * 50, "FACTS", {"max_input_tokens": 4096})
+    tiny = app.pi._eval_prompt(s, m, "request " * 60, "FACTS", {"max_input_tokens": 250})
+    assert "Skills available for routing.skills" in big and "Skills available for routing.skills" not in tiny
+    assert "Request to evaluate:" in tiny
+
+
+def test_skill_menu_survives_a_broken_index(monkeypatch):
+    from gamedevworkstation import skills
+
+    def boom(settings):
+        raise RuntimeError("no index")
+
+    monkeypatch.setattr(skills, "skills_index", boom)
+    assert PI._skill_menu({"settings": {}}) == ""
+
+
+async def test_outcome_carries_the_cards_routed_skills(app, folder):
+    s = sess(app, folder)
+    m = user_msg(app, s["id"])
+    c = {**card(), "route": {"skills": ["game-designer", "postmortem", "grilling"]}}
+    app.fake.script = [text_response(json.dumps({"decision": "PROCEED", "task_card": c}))]
+    out = await app.pi.improve(s, m)
+    assert out.status == "proceeded" and out.skills == ["game-designer", "postmortem", "grilling"]
+    s2 = sess(app, folder)
+    app.fake.script = [proceed()]
+    assert (await app.pi.improve(s2, user_msg(app, s2["id"]))).skills == []

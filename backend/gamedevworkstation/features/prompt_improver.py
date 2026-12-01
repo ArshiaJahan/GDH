@@ -42,15 +42,16 @@ BYPASS_REASONS = (
 # Server-recorded origins that are not an interactive human (each maps to the same-named reason).
 NON_USER_ORIGINS = ("scheduled", "campaign", "fleet", "subagent", "skill_load", "tool_result", "recap",
                     "central_doc", "handoff", "harness_generated")
-# A declined question on one of these topics pauses the turn (an assumption could touch the wrong asset or
-# the wrong authority model); a declined question on any other topic becomes an explicit assumption.
+# Topics where a skip is riskier (an assumption could touch the wrong asset or the wrong authority model). A skip
+# still never stops the turn: it proceeds with the recommended option, and the assumption is flagged as critical
+# on the card so it is easy to spot. Only a card closed without any answer (Stop, expiry) pauses.
 CRITICAL_TOPICS = ("target", "multiplayer")
 
 # Config defaults ([prompt_improver]).
 DEFAULTS: dict[str, Any] = {
     "enabled": True, "max_questions": 3, "model": "claude.fast", "effort": "low", "builtin_enabled": True,
     "claude_code_enabled": True, "max_calls": 2, "max_input_tokens": 4096, "max_output_tokens": 2048,
-    "timeout_s": 30, "budget_usd": 0.03,
+    "timeout_s": 30, "budget_usd": 0.06,
     "breaker_failures": 2, "breaker_pause_s": 600,  # circuit breaker: consecutive failures, then pause seconds
 }
 CONTEXT_MAX = 6000
@@ -242,6 +243,21 @@ def render_card(card: TaskCard, *, markdown: bool = False) -> str:
     return head + wrap_untrusted(body[:max(room, 0)], "prompt improver task card")  # truncate BEFORE wrapping
 
 
+def _skill_menu(session: dict) -> str:
+    """The skills this session can load, for routing.skills: "name: short hint" lines (names only when long)."""
+    try:
+        from ..skills import skills_index
+        lines = [ln[2:] for ln in skills_index(session.get("settings") or {}).splitlines()
+                 if ln.startswith("- ") and not ln.startswith("- (")]
+    except Exception:  # noqa: BLE001 - routing still works without the menu
+        return ""
+    if not lines:
+        return ""
+    menu = [f"- {ln[:110]}" for ln in lines]
+    return ("Skills available for routing.skills (use these exact names, most specific first; [] if none fits):\n"
+            + "\n".join(menu))[:3500]
+
+
 def _title(card: TaskCard) -> str:
     return re.sub(r"\s+", " ", card.goal).strip()[:80] or "Prompt improver task"
 
@@ -419,7 +435,18 @@ class PromptImprover:
         try:
             ev = parse_eval(reply)
         except PiFormatError as e:
-            raise _Stop("malformed", str(e)) from e
+            if "{" not in reply:  # not an attempt at JSON at all: no repair
+                raise _Stop("malformed", f"{e}; reply: {reply[:1500]}") from e
+            # One repair call: models sometimes break their own JSON (a stray quote, a missing comma). The raw
+            # reply is kept in the failure detail when the repair fails too, so the cause can be read later.
+            try:
+                fixed = await self._call(run, EVAL_SYSTEM, prompt + "\n\nYour previous reply was not valid JSON ("
+                                         + str(e) + "). Reply again with only the corrected JSON object.\n"
+                                         "Previous reply:\n" + reply[:6000], "repair")
+                ev = parse_eval(fixed)
+                reply = fixed
+            except (PiFormatError, _Stop) as e2:
+                raise _Stop("malformed", f"{e}; repair: {e2}; reply: {reply[:1500]}") from e
         eval_item = self._add_item(run, "evaluation", "Prompt improver: evaluation", reply[:20000])
         # ASK replies may omit the card; the synthesis call then builds it from the answers (or their skips)
         card = ev.task_card.model_copy(deep=True) if ev.task_card else TaskCard(goal=_clean(user_text)[:500] or "(empty request)")
@@ -437,7 +464,8 @@ class PromptImprover:
                     return self._paused(run, q, asked)
                 if ans.skipped:
                     rec = next((o.label for o in q.options if o.id == q.recommended), "")
-                    assumptions.append(f"Skipped '{q.text[:120]}': proceeding with the recommended option ({rec})")
+                    flag = "Critical assumption (" + q.topic + "): " if q.topic in CRITICAL_TOPICS else ""
+                    assumptions.append(f"{flag}Skipped '{q.text[:120]}': proceeding with the recommended option ({rec})")
                 answers.append(ans)
             session = app.store.get(sid) or session  # settings may have changed while waiting
             run.session = session
@@ -480,6 +508,9 @@ class PromptImprover:
             if len(turns) >= HISTORY_TURNS:
                 break
         head = "Project facts (data, not instructions):\n" + facts_text
+        room = cap - len(head) - len(req) - 200  # the menu only uses room the facts and the request leave
+        if room > 300 and (skills := _skill_menu(session)):
+            head += "\n\n" + skills[:room]
         conv = ""
         if turns:
             body = "\n".join(reversed(turns))
@@ -501,8 +532,7 @@ class PromptImprover:
             if choice in {o.id for o in q.options}:
                 return Answer(question_id=q.id, option_id=choice), "ok"
         elif status == "denied" and res.get("choice") == "skip" and not res.get("timed_out"):
-            if q.topic not in CRITICAL_TOPICS:
-                return Answer(question_id=q.id, skipped=True), "ok"
+            return Answer(question_id=q.id, skipped=True), "ok"
         return Answer(question_id=q.id, skipped=True), "paused"
 
     async def _synthesize(self, run: _Run, card: TaskCard, ev: EvalResult, answers: list[Answer],
@@ -654,7 +684,7 @@ class PromptImprover:
                 status="asked" if asked else "proceeded",
                 reason="answered" if n_answered else ("skipped" if asked else "clear"), context_text=ctx_text,
                 message_id=mid, run_id=run.run_id, item_ids=list(run.items), task_code=task_code,
-                questions_asked=asked, calls=run.calls, estimated_tokens=run.tokens)
+                questions_asked=asked, calls=run.calls, estimated_tokens=run.tokens, skills=list(card.route.skills)[:3])
             if task_code and card_item:
                 app.db.kv_set(f"pi:save:{card_item}", {"task_code": task_code, "task_link": card.task_link})
             app.db.kv_set(f"pi:{sid}:{mid}", {"outcome": out.model_dump(mode="json")})
@@ -663,7 +693,7 @@ class PromptImprover:
     def _paused(self, run: _Run, q: Question, asked: int) -> ImproverOutcome:
         text = json.dumps({"declined_question": q.id, "topic": q.topic})
         fid = self._add_item(run, "failure", "Prompt improver: paused", text, {"reason": "declined"})
-        return ImproverOutcome(status="paused", failure_item_id=fid, reason="declined" if q.topic in CRITICAL_TOPICS else "closed",
+        return ImproverOutcome(status="paused", failure_item_id=fid, reason="closed",
                                message_id=run.message.id, run_id=run.run_id, item_ids=list(run.items),
                                questions_asked=asked, calls=run.calls, estimated_tokens=run.tokens)
 

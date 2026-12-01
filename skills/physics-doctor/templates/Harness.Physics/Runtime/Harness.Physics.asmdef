@@ -1,0 +1,16 @@
+{
+    "name": "Harness.Physics",
+    "rootNamespace": "Harness.PhysDoctor",
+    "references": [
+        "Harness.Scenario"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

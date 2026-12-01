@@ -1,0 +1,24 @@
+{
+    "name": "Harness.Repro.Tests",
+    "rootNamespace": "Harness.Repro.Tests",
+    "references": [
+        "Harness.Repro",
+        "Harness.Scenario",
+        "Harness.Scenario.Tests",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

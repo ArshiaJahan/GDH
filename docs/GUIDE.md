@@ -965,7 +965,7 @@ Facts that rarely change are cached and refreshed when the underlying files chan
 
 **Questions.** At most 3 per message, one approval card each, 2-4 options with a recommended one, plus
 a free-text box and **Skip (assume)**. A skipped optional question becomes an explicit assumption on the
-card; skipping a critical one pauses the turn. Topics: `target` (which scene/prefab), `platform_input`,
+card (flagged as critical for `target` and `multiplayer`); a skip never stops the turn, only closing a card unanswered does. Topics: `target` (which scene/prefab), `platform_input`,
 `acceptance`, `feel` (jump height, apex time, coyote time, hit-stop), `assets`, `performance`,
 `multiplayer` (who owns the state) and `bug_replay` (recorded input sequence, scene, seed, checkpoint).
 Options come from your own project facts; it never assumes permission to buy or download assets.
@@ -990,7 +990,7 @@ overwritten. In Plan only mode, or with the task-board tools off, only the draft
 | `max_calls` | `2` | 1-2: one evaluation plus at most one synthesis |
 | `max_input_tokens`, `max_output_tokens` | `4096`, `2048` | per call |
 | `timeout_s` | `30` | per call |
-| `budget_usd` | `0.03` | per-prompt cap, 0-1 |
+| `budget_usd` | `0.06` | per-prompt cap, 0-1 |
 | `breaker_failures`, `breaker_pause_s` | `2`, `600` | after this many failures in a row (per session, or per model), the improver pauses for this long and shows one notice; a success resets it |
 
 **Claude Code sessions.** The improver runs in a separate, tool-less, text-only helper conversation on
@@ -1133,6 +1133,7 @@ others turn on when you invoke them.
 | `unity-mcp-orchestrator` | MCP for Unity tool reference and workflows, used by the Unity pack |
 | `trailer-maker` | Game trailers from real gameplay: brief, beat sheet, shot list captured in Play Mode with the Unity Recorder, an ffmpeg edit from a JSON edit list, ElevenLabs music/VO/SFX cut to the beat sheet, three reviewers, and Steam/YouTube/vertical exports; see [`skills/trailer-maker`](../skills/trailer-maker/SKILL.md) |
 | `replay` | Record and replay instrumented Unity sessions (same-environment, Input System only), verify frame-by-frame checkpoint hashes, and export silent gameplay GIF/MP4; see [`skills/replay`](../skills/replay/SKILL.md) |
+| `scenario-kit`, `movement-feel`, `puzzle-solver`, `bug-repro`, `save-safety`, `physics-doctor` | Measured gameplay skills built on one shared Scenario Kit (seeded scenes, scripted input timelines, a 30/60/144 fps matrix, state hashes and `[TAG] key=value` checks with `scenario_report.py`): controller feel from target numbers, puzzle solvability and generation, failing-test-first bug reproduction, robust versioned saves, and physics tunneling/jitter/frame-rate fixes, each with Unity templates and tests |
 
 **Unity pack setup.** The Unity skills drive the editor through the MCP for Unity server, and
 GameDevWorkstation sets that up for you: the built-in `unity` server (`uvx --offline --from

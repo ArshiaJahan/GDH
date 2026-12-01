@@ -128,3 +128,10 @@ def test_a_question_with_an_invented_topic_is_dropped_but_all_invented_fails():
     assert [x.id for x in parse_eval(json.dumps(data)).questions] == ["q1"]
     with pytest.raises(PiFormatError):
         parse_eval(json.dumps(result("ASK", [q("q1", topic="scope")])))
+
+
+def test_loads_reply_escapes_stray_quotes_inside_strings():
+    from gamedevworkstation.features.pi_contracts import loads_reply
+    assert loads_reply('{"goal": "use the "STYLE" block", "x": ["a "b" c"]}') == \
+        {"goal": 'use the "STYLE" block', "x": ['a "b" c']}
+    assert loads_reply('{"ok": "already \\"escaped\\""}') == {"ok": 'already "escaped"'}

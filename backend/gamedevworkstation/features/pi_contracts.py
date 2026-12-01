@@ -212,6 +212,7 @@ class ImproverOutcome(_M):
     questions_asked: int = 0
     calls: int = 0
     estimated_tokens: int = 0
+    skills: list[str] = Field(default_factory=list)  # the card's suggested skills (harnesses may load them)
 
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.I)
@@ -226,17 +227,46 @@ def _fact_text(f: Any) -> str:
     return str(f).strip() if isinstance(f, (int, float)) else ""
 
 
+def _escape_stray_quotes(body: str) -> str:
+    """Escape a double quote inside a JSON string when the next non-space character can't follow a closing
+    quote (one of , : } ]). Small models write `"the "STYLE" block"`; this turns it into valid JSON."""
+    out: list[str] = []
+    in_str = esc = False
+    n = len(body)
+    for i, ch in enumerate(body):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                j = i + 1
+                while j < n and body[j] in " \t\r\n":
+                    j += 1
+                if j < n and body[j] not in ",:}]":
+                    out.append('\\"')
+                    continue
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        out.append(ch)
+    return "".join(out)
+
+
 def loads_reply(text: str) -> Any:
     """A model's JSON reply: drops a code fence, accepts raw newlines/tabs inside strings (models write them in
-    multi-line fields) and, failing that, the outermost {...} when the model wrapped the object in prose."""
+    multi-line fields), the outermost {...} when the model wrapped the object in prose and, last, the same with
+    stray unescaped quotes inside strings escaped."""
     body = _FENCE.sub("", (text or "").strip())
     try:
         return json.loads(body, strict=False)
     except json.JSONDecodeError as first:
         start, end = body.find("{"), body.rfind("}")
-        if 0 <= start < end and (start, end) != (0, len(body) - 1):
+        candidates = [body[start:end + 1]] if 0 <= start < end and (start, end) != (0, len(body) - 1) else []
+        candidates.append(_escape_stray_quotes(candidates[0] if candidates else body))
+        for c in candidates:
             try:
-                return json.loads(body[start:end + 1], strict=False)
+                return json.loads(c, strict=False)
             except json.JSONDecodeError:
                 pass
         raise first

@@ -195,6 +195,12 @@ The eight that matter most; the guide has [all the features](docs/GUIDE.md#all-f
 | [`postmortem`](skills/postmortem) | Writes `POSTMORTEMS.md` entries and suggests how to enforce the lesson |
 | [`replay`](skills/replay/SKILL.md) | Record and replay play sessions, check frame hashes, export a silent GIF or MP4 |
 | [`trailer-maker`](skills/trailer-maker/SKILL.md) | From a brief to captured footage, an ffmpeg edit, ElevenLabs music and voice-over, and platform exports |
+| [`scenario-kit`](skills/scenario-kit/SKILL.md) | "Kit and Caboodle": deterministic scenario tests with scripted input, a 30/60/144 fps matrix, state hashes and `[TAG] key=value` checks, shared by the skills below |
+| [`movement-feel`](skills/movement-feel/SKILL.md) | "Jump Street": tunes a controller from target numbers (jump height, time to apex, coyote time, buffer) and proves it with measured arcs at three frame rates |
+| [`puzzle-solver`](skills/puzzle-solver/SKILL.md) | "Puzzle Me This": solvability, minimum moves, solution count and difficulty for grid puzzles, level generation, and a test that plays the solution in the real game |
+| [`bug-repro`](skills/bug-repro/SKILL.md) | "Fail Before You Fix": turns a vague bug report or crash log into a test that fails for the reported reason before anything is fixed |
+| [`save-safety`](skills/save-safety/SKILL.md) | "Save Our Souls": versioned saves, migrations, safe writes and backup recovery, proved with round-trip, old-version and corruption tests |
+| [`physics-doctor`](skills/physics-doctor/SKILL.md) | "Phys Ed": tunneling, jitter, corner snagging and frame-rate-dependent physics, measured before and after each fix |
 
 General skills come with it too: `delegation` (on by default), `game-designer`, `graphify`, `grilling`,
 `claude-handoff` and two Claude delegation strategies.

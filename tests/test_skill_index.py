@@ -22,7 +22,7 @@ ALWAYS_LISTED = {"unity-router", "game-designer", "gdd-to-backlog"}  # planning 
 HINT_MAX_CHARS = 200
 
 # Token budget for the index (cx.est), paid on every call of every progressive session.
-INDEX_MAX_UNITY = 1300
+INDEX_MAX_UNITY = 1450  # 1300 before the six scenario-kit skills (2026-11-30)
 INDEX_MAX_OUTSIDE_UNITY = 600
 
 _spec = importlib.util.spec_from_file_location("skill_trigger_cases", Path(__file__).with_name("skill_trigger_cases.py"))

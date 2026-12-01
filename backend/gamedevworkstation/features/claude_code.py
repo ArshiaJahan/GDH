@@ -73,7 +73,7 @@ from ..core.types import (AudioBlock, FileBlock, ImageBlock, Message, TextBlock,
                           ToolUseBlock, Usage, new_id)
 from ..providers.base import compute_cost
 from ..providers.registry import chat_result
-from ..skills import TOOL_MAPPING_NOTE, turn_skill_segments
+from ..skills import TOOL_MAPPING_NOTE, get_skill, pinned_skill_names, skill_load_text, skill_lru, turn_skill_segments
 from ..store import remove_claude_code_folder, valid_claude_code_session
 from ..usage import BudgetExceeded, UsageScope
 from .claude_cli import LOGIN_HINT, CliProbe, redact
@@ -824,7 +824,7 @@ HELPER_DENY = ("Bash", "BashOutput", "KillShell", "Edit", "MultiEdit", "Write", 
                "Skill", "SlashCommand", "ToolSearch", "ListMcpResources", "ReadMcpResource")
 HELPER_SYSTEM = ("You are a text-only helper for GameDevWorkstation. You have no tools. Answer with the text asked for "
                  "in the single reply and nothing else.")
-HELPER_DEFAULTS = {"model": "claude.fast", "effort": "low", "timeout_s": 30, "budget_usd": 0.03,
+HELPER_DEFAULTS = {"model": "claude.fast", "effort": "low", "timeout_s": 30, "budget_usd": 0.06,
                    "max_input_tokens": 4096, "max_output_tokens": 2048}
 
 
@@ -1258,8 +1258,12 @@ class ClaudeCode:
                             turn.done.cancel()
                         status = "done"
                         return
+                extra = getattr(improved, "context_text", "") or ""
+                routed = self._route_skills(s, improved)
+                if routed:
+                    extra = routed + ("\n\n" + extra if extra else "")
                 prompt, last_id = self._prompt(sid, recap=not proc.resumed and not resume and not skipped,
-                                               extra=getattr(improved, "context_text", "") or "",
+                                               extra=extra,
                                                text_override=getattr(improved, "execution_text", "") or None)
                 try:
                     if billing == "api":
@@ -1305,6 +1309,34 @@ class ClaudeCode:
             raise
         finally:
             app.jobs.finish(jid, status)
+
+    def _route_skills(self, s: dict, improved: Any) -> str:
+        """Load the prompt improver's suggested skills (up to 2) into this turn's request.
+
+        Claude Code reaches GDW skills only through the deferred mcp__gdw__read_skill tool, and in practice it
+        rarely looks them up on its own, so in progressive mode the routed skills ride on the request instead.
+        Skills already loaded (or pinned) in this session are not sent again."""
+        names = [n for n in (getattr(improved, "skills", None) or []) if isinstance(n, str)]
+        settings = (self.app.store.get(s["id"]) or s)["settings"]
+        if not names or settings.get("skill_mode") != "progressive":
+            return ""
+        pinned, loaded = set(pinned_skill_names(settings)), set(settings.get("loaded_skills") or [])
+        picked = []
+        for n in dict.fromkeys(names):
+            meta = get_skill(n)
+            if meta and meta.get("model_invocable", True) and n not in pinned and n not in loaded:
+                picked.append(n)
+            if len(picked) == 2:
+                break
+        texts = [t for n in picked if (t := skill_load_text(n))]
+        if not texts:
+            return ""
+        cur = dict(settings)
+        for n in picked:
+            cur["loaded_skills"] = skill_lru(cur, n, int(self.app.config.skills.get("max_loaded", 3)))
+        self.app.store.update(s["id"], settings={"loaded_skills": cur["loaded_skills"]})
+        self.notice(s["id"], "skills", "Loaded for this request (prompt improver route): " + ", ".join(picked) + ".")
+        return "\n\n".join(texts)
 
     async def _improve(self, s: dict, proc: Proc, turn: Turn) -> Any:
         """The prompt improver for this user turn (None when it is off, bypassed by the coordinator or
